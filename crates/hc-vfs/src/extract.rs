@@ -3418,6 +3418,13 @@ fn base_program(ncas: &[NcaEntry], title: u64, cnmts: &[Cnmt]) -> Option<usize> 
 //   an update file of one title names it, as before; only an update file of several titles falls
 //   back to the default application.
 
+/// [`base_program`], only if that programme has a RomFS section to merge with. Some titles (Batman:
+/// Arkham Knight) ship a base that is ExeFS only and put the whole RomFS in the update: such a base
+/// cannot be merged, so the caller goes on to [`is_self_contained_patch`].
+fn mergeable_base_program(ncas: &[NcaEntry], title: u64, cnmts: &[Cnmt]) -> Option<usize> {
+    base_program(ncas, title, cnmts).filter(|&i| ncas[i].h.romfs_section().is_some())
+}
+
 /// The application ids the base CNMTs (`0x80`) list, sorted, each once.
 fn application_ids(cnmts: &[Cnmt]) -> Vec<u64> {
     let mut v: Vec<u64> = cnmts
@@ -4832,9 +4839,9 @@ pub fn extract_with_update_with(
     // The base programme may sit in either container: a SuperXCI holds both.
     // An update can also add a standalone program (XCOM 2 Collection: War of the Chosen) whose
     // BKTR indirect table references only the update's own storage (`is_self_contained_patch`).
-    let from_base_container = match base_program(&base_src.ncas, update.h.title_id, &cnmts) {
+    let from_base_container = match mergeable_base_program(&base_src.ncas, update.h.title_id, &cnmts) {
         Some(i) => Some((&base_src, i, base_container, false)),
-        None => match base_program(&update_src.ncas, update.h.title_id, &cnmts) {
+        None => match mergeable_base_program(&update_src.ncas, update.h.title_id, &cnmts) {
             Some(i) => Some((&update_src, i, update_container, false)),
             None if is_self_contained_patch(
                 &update_src.f,
@@ -8955,9 +8962,9 @@ pub fn logical_merged_romfs<'a>(
     };
     let update = &update_c.src.ncas[update_index];
     let (base_src, base_index, self_contained_update) =
-        match base_program(&base_c.src.ncas, update.h.title_id, &cnmts) {
+        match mergeable_base_program(&base_c.src.ncas, update.h.title_id, &cnmts) {
             Some(i) => (&base_c.src, i, false),
-            None => match base_program(&update_c.src.ncas, update.h.title_id, &cnmts) {
+            None => match mergeable_base_program(&update_c.src.ncas, update.h.title_id, &cnmts) {
                 Some(i) => (&update_c.src, i, false),
                 None if is_self_contained_patch(
                     &update_c.src.f,
